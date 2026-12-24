@@ -1,5 +1,10 @@
 # Env Steroid
 
+**Catch the duplicate key and the missing variable before deploy day.**
+
+> Proof: .env validation, duplicate/missing detection, conversion to JSON/YAML/Docker with secrets masked.
+> **Try it: open `index.html`, paste your .env, fix what it flags.**
+
 ## Problem
 Parse and validate .env files, spot duplicates and missing keys, convert formats with secret masking. Developers often paste sensitive input into online tools or juggle cheat sheets.
 
