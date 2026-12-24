@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Env Steroid</title><meta name="description" content="Parse and validate .env files, spot duplicates and missing keys, convert formats with secret masking.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1220;color:#eef0ff;line-height:1.5}
+header{padding:28px 20px;background:linear-gradient(135deg,#0f766e,#2563eb);color:#fff}header img{width:64px;height:64px}h1{margin:6px 0;font-size:2rem}
+main{max-width:980px;margin:auto;padding:20px;display:grid;gap:16px}.card{background:#1a1e33;border:1px solid #2c3157;border-radius:14px;padding:16px}
+label{display:block;font-weight:600;margin:10px 0 4px}input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #444a7a;background:#11142a;color:#fff;font:inherit}
+textarea{min-height:110px;font-family:ui-monospace,monospace}button{background:#0f766e;color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer;font-weight:700;margin:6px 6px 0 0}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b0e1d;padding:12px;border-radius:8px;overflow:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.add{background:#123d24}.del{background:#4a1620}.warn{color:#ffd166}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #333;padding:6px;text-align:left}
+</style></head><body>
+<header><img src="assets/logo.svg" alt="Env Steroid logo"><h1>Env Steroid</h1><p>Parse and validate .env files, spot duplicates and missing keys, convert formats with secret masking.</p><img src="assets/hero.svg" alt="" style="width:100%;max-width:720px;height:auto;border-radius:12px"></header>
+<main><section class="card"><label for="env">.env content</label><textarea id="env" data-save>APP_NAME=demo
+PORT=3000
+DATABASE_URL=postgres://localhost/demo
+API_SECRET=super-secret-value-123
+# comment
+DEBUG=true</textarea>
+<label for="required">Required keys (comma separated)</label><input id="required" data-save value="APP_NAME,PORT,DATABASE_URL,REDIS_URL">
+<label><input id="mask" data-save type="checkbox" checked style="width:auto"> Mask secret values in conversions</label>
+<h3>Validation</h3><pre id="out" aria-live="polite"></pre>
+<h3>JSON</h3><pre id="json"></pre><h3>YAML</h3><pre id="yaml"></pre><h3>Dockerfile / Compose</h3><pre id="docker"></pre></section>
+<section class="card" aria-label="Save import export"><h2>Save / Import / Export</h2>
+<p>Your work is saved locally in this browser only. Nothing is sent anywhere.</p>
+<button id="exportBtn" type="button">Export JSON</button>
+<label for="importFile">Import JSON</label><input id="importFile" type="file" accept=".json,application/json">
+<button id="sampleBtn" type="button">Load sample</button><button id="clearBtn" type="button">Clear saved</button>
+<p id="status" aria-live="polite"></p></section>
+</main>
+<script>
+// LOGIC START
+
+function parseEnv(text){ var entries=[],errors=[]; text.split(/\r?\n/).forEach(function(line,idx){ var t=line.trim(); if(!t||t[0]==="#") return;
+ var m=t.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/); if(!m){ errors.push({line:idx+1,message:"Invalid line: "+line}); return; }
+ var v=m[2].trim(); if((v[0]==='"'&&v[v.length-1]==='"')||(v[0]==="'"&&v[v.length-1]==="'")) v=v.slice(1,-1);
+ else { var hash=v.indexOf(" #"); if(hash>=0) v=v.slice(0,hash).trim(); }
+ entries.push({key:m[1],value:v,line:idx+1}); }); return {entries:entries,errors:errors}; }
+function validateEnv(text,required){ var p=parseEnv(text); var seen={},dups=[]; p.entries.forEach(function(e){ if(seen[e.key]) dups.push(e.key); seen[e.key]=e.value; if(e.value==="") p.errors.push({line:e.line,message:e.key+" is empty"}); });
+ var missing=(required||[]).filter(function(k){return !(k in seen);});
+ var weak=p.entries.filter(function(e){return /SECRET|PASSWORD|TOKEN|KEY/i.test(e.key)&&e.value.length<12;}).map(function(e){return e.key;});
+ return {entries:p.entries,errors:p.errors,duplicates:Array.from(new Set(dups)),missing:missing,weakSecrets:weak,map:seen}; }
+function maskValue(v){ if(!v) return ""; if(v.length<=4) return "••••"; return v.slice(0,2)+"••••"+v.slice(-2); }
+function envToJSON(text,mask){ var m=validateEnv(text).map; var o={}; Object.keys(m).forEach(function(k){o[k]=mask?maskValue(m[k]):m[k];}); return JSON.stringify(o,null,2); }
+function envToYAML(text,mask){ var m=validateEnv(text).map; return Object.keys(m).map(function(k){return k+": "+JSON.stringify(mask?maskValue(m[k]):m[k]);}).join("\n"); }
+function envToDocker(text,mask){ var m=validateEnv(text).map; return Object.keys(m).map(function(k){return "ENV "+k+"="+(mask?maskValue(m[k]):m[k]);}).join("\n"); }
+function envToCompose(text,mask){ var m=validateEnv(text).map; return "environment:\n"+Object.keys(m).map(function(k){return "  - "+k+"="+(mask?maskValue(m[k]):m[k]);}).join("\n"); }
+
+if(typeof module!=="undefined") module.exports={parseEnv,validateEnv,maskValue,envToJSON,envToYAML,envToDocker,envToCompose};
+// LOGIC END
+</script>
+<script>
+const $=id=>document.getElementById(id); const KEY="env-steroid-v1";
+function fields(){return [...document.querySelectorAll("[data-save]")];}
+function save(){const o={};fields().forEach(e=>o[e.id]=e.type==="checkbox"?e.checked:e.value);localStorage.setItem(KEY,JSON.stringify(o));}
+function load(o){fields().forEach(e=>{if(o&&e.id in o){if(e.type==="checkbox")e.checked=o[e.id];else e.value=o[e.id];}}); if(window.run)run();}
+try{load(JSON.parse(localStorage.getItem(KEY)||"null"));}catch(e){}
+document.addEventListener("input",()=>{save(); if(window.run)run();});
+$("exportBtn").onclick=()=>{const o={};fields().forEach(e=>o[e.id]=e.type==="checkbox"?e.checked:e.value);const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:"application/json"}));a.download="env-steroid.json";a.click();};
+$("importFile").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{load(JSON.parse(t));save();$("status").textContent="Imported.";}).catch(()=>$("status").textContent="Import failed: invalid JSON.");};
+$("clearBtn").onclick=()=>{localStorage.removeItem(KEY);$("status").textContent="Saved data cleared.";};
+window.run=()=>{const req=$("required").value.split(",").map(s=>s.trim()).filter(Boolean);const v=validateEnv($("env").value,req);const mask=$("mask").checked;
+$("out").textContent="Keys: "+v.entries.length+"\nDuplicates: "+(v.duplicates.join(", ")||"none")+"\nMissing required: "+(v.missing.join(", ")||"none")+"\nWeak/short secrets: "+(v.weakSecrets.join(", ")||"none")+"\nErrors: "+(v.errors.map(e=>"line "+e.line+": "+e.message).join("; ")||"none");
+$("json").textContent=envToJSON($("env").value,mask);$("yaml").textContent=envToYAML($("env").value,mask);
+$("docker").textContent=envToDocker($("env").value,mask)+"\n\n"+envToCompose($("env").value,mask);};
+$("sampleBtn").onclick=()=>{load({env:"A=1\nA=2\nexport B=\"hello world\"\nBAD LINE\nTOKEN=short",required:"A,B,C",mask:true});save();};
+if(window.run)run();
+</script></body></html>
